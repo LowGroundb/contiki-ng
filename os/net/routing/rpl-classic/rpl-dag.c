@@ -59,6 +59,12 @@
 #include <limits.h>
 #include <string.h>
 
+#ifndef RPL_CONF_CPU_LOAD_CHANGE_THRESHOLD
+#define RPL_CPU_LOAD_CHANGE_THRESHOLD 25 /* ~10% on 0-255 scale */
+#else
+#define RPL_CPU_LOAD_CHANGE_THRESHOLD RPL_CONF_CPU_LOAD_CHANGE_THRESHOLD
+#endif
+
 #define LOG_MODULE "RPL"
 #define LOG_LEVEL LOG_LEVEL_RPL
 
@@ -105,11 +111,17 @@ sample_root_cpu_load(void *ptr)
   uint64_t total_time;
   uint64_t delta_cpu_time;
   uint64_t delta_total_time;
+  uint8_t prev_load;
+  uint8_t prev_valid;
+  uint8_t diff;
 
   if(instance == NULL || !instance->used || instance->current_dag == NULL ||
      instance->current_dag->rank != ROOT_RANK(instance)) {
     return;
   }
+
+  prev_load = instance->cpu_load;
+  prev_valid = instance->cpu_load_valid;
 
   energest_flush();
   cpu_time = energest_type_time(ENERGEST_TYPE_CPU);
@@ -129,6 +141,14 @@ sample_root_cpu_load(void *ptr)
   for(uint8_t i = 0; i < RPL_MAX_DAG_PER_INSTANCE; i++) {
     if(instance->dag_table[i].used) {
       update_dag_gateway_cpu_load(&instance->dag_table[i]);
+    }
+  }
+
+  if(instance->cpu_load_valid) {
+    diff = (instance->cpu_load >= prev_load) ?
+      (instance->cpu_load - prev_load) : (prev_load - instance->cpu_load);
+    if(!prev_valid || diff >= RPL_CPU_LOAD_CHANGE_THRESHOLD) {
+      rpl_reset_dio_timer(instance);
     }
   }
 
@@ -1751,7 +1771,22 @@ rpl_process_dio(uip_ipaddr_t *from, rpl_dio_t *dio)
       }
     }
   }
-  update_parent_cpu_load(p, dio);
+  {
+    uint8_t prev_gw_load = dag->gateway_cpu_load;
+    uint8_t prev_gw_valid = dag->gateway_cpu_load_valid;
+
+    update_parent_cpu_load(p, dio);
+    if(p == dag->preferred_parent) {
+      uint8_t diff;
+      update_dag_gateway_cpu_load(dag);
+      diff = (dag->gateway_cpu_load >= prev_gw_load) ?
+        (dag->gateway_cpu_load - prev_gw_load) : (prev_gw_load - dag->gateway_cpu_load);
+      if(dag->gateway_cpu_load_valid &&
+         (!prev_gw_valid || diff >= RPL_CPU_LOAD_CHANGE_THRESHOLD)) {
+        rpl_reset_dio_timer(dag->instance);
+      }
+    }
+  }
   p->rank = dio->rank;
 
   if(dio->rank == RPL_INFINITE_RANK && p == dag->preferred_parent) {
