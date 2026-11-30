@@ -168,6 +168,42 @@ start_root_cpu_load_sampling(rpl_instance_t *instance)
   ctimer_set(&instance->cpu_load_timer, RPL_CPU_LOAD_SAMPLE_INTERVAL,
              sample_root_cpu_load, instance);
 }
+
+void
+rpl_set_external_cpu_load(uint8_t load)
+{
+  uint8_t prev_load;
+  uint8_t prev_valid;
+  uint8_t diff;
+
+  if(default_instance == NULL || !default_instance->used ||
+     default_instance->current_dag == NULL ||
+     default_instance->current_dag->rank != ROOT_RANK(default_instance)) {
+    return;
+  }
+
+#if ENERGEST_CONF_ON
+  ctimer_stop(&default_instance->cpu_load_timer);
+#endif /* ENERGEST_CONF_ON */
+
+  prev_load = default_instance->cpu_load;
+  prev_valid = default_instance->cpu_load_valid;
+
+  default_instance->cpu_load = load;
+  default_instance->cpu_load_valid = 1;
+
+  for(uint8_t i = 0; i < RPL_MAX_DAG_PER_INSTANCE; i++) {
+    if(default_instance->dag_table[i].used) {
+      update_dag_gateway_cpu_load(&default_instance->dag_table[i]);
+    }
+  }
+
+  diff = (load >= prev_load) ? (load - prev_load) : (prev_load - load);
+  if(!prev_valid || diff >= RPL_CPU_LOAD_CHANGE_THRESHOLD) {
+    rpl_reset_dio_timer(default_instance);
+  }
+}
+
 #endif /* ENERGEST_CONF_ON */
 
 /*---------------------------------------------------------------------------*/

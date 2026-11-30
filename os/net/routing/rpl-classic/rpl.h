@@ -367,5 +367,7 @@ int rpl_has_downward_route(void);
  */
 uint8_t rpl_is_in_leaf_mode(void);
 
+void rpl_set_external_cpu_load(uint8_t load);
+
 /*---------------------------------------------------------------------------*/
 #endif /* RPL_H */
