@@ -88,6 +88,12 @@
 #error RPL_MRHOF_CONF_CPU_LOAD_WEIGHT must be between 0 and 100
 #endif
 
+#ifndef RPL_MRHOF_CONF_DAG_SWITCH_THRESHOLD
+#define RPL_MRHOF_DAG_SWITCH_THRESHOLD (LINK_STATS_ETX_DIVISOR / 2) /* 64 = 0.5 ETX */
+#else
+#define RPL_MRHOF_DAG_SWITCH_THRESHOLD RPL_MRHOF_CONF_DAG_SWITCH_THRESHOLD
+#endif
+
 #if !RPL_MRHOF_SQUARED_ETX
 /* Configuration parameters of RFC6719. Reject parents that have a higher
    link metric than the following. The default value is 512 but we use 1024. */
@@ -274,6 +280,18 @@ best_dag(rpl_dag_t *d1, rpl_dag_t *d2)
     parent_path_cost(d1->preferred_parent) : d1->rank;
   d2_cost = d2->preferred_parent != NULL ?
     parent_path_cost(d2->preferred_parent) : d2->rank;
+
+  if(d1->instance != NULL && d1->instance->current_dag != NULL) {
+    if(d1 == d1->instance->current_dag &&
+       (uint32_t)d2_cost + RPL_MRHOF_DAG_SWITCH_THRESHOLD >= d1_cost) {
+      return d1;
+    }
+    if(d2 == d1->instance->current_dag &&
+       (uint32_t)d1_cost + RPL_MRHOF_DAG_SWITCH_THRESHOLD >= d2_cost) {
+      return d2;
+    }
+  }
+
   if(d1_cost != d2_cost) {
     return d1_cost < d2_cost ? d1 : d2;
   }
