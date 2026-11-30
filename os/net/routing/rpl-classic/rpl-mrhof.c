@@ -180,7 +180,9 @@ parent_path_cost(rpl_parent_t *p)
 
   normalized_cpu_load = (p->flags & RPL_PARENT_FLAG_CPU_LOAD_VALID) ?
     (uint32_t)p->cpu_load * 100 / 255 : 100;
-  weighted_cpu_load = (uint32_t)normalized_cpu_load * RPL_MRHOF_CPU_LOAD_WEIGHT / 100;
+  /* Scale into ETX units (LINK_STATS_ETX_DIVISOR = 128; max penalty = 4 * ETX) */
+  weighted_cpu_load = ((uint32_t)normalized_cpu_load * RPL_MRHOF_CPU_LOAD_WEIGHT *
+                       4 * LINK_STATS_ETX_DIVISOR) / 10000;
 
   /* path cost upper bound: 0xffff */
   return MIN((uint32_t)base + parent_link_metric(p) + weighted_cpu_load, 0xffff);
