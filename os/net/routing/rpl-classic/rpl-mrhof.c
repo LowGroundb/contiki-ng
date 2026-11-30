@@ -157,58 +157,70 @@ parent_link_metric(rpl_parent_t *p)
 }
 /*---------------------------------------------------------------------------*/
 static uint16_t
-parent_path_cost(rpl_parent_t *p)
+parent_network_cost(rpl_parent_t *p)
 {
   uint16_t base;
-  uint16_t normalized_cpu_load;
-  uint16_t weighted_cpu_load;
 
   if(p == NULL || p->dag == NULL || p->dag->instance == NULL) {
     return 0xffff;
   }
 
 #if RPL_WITH_MC
-  /* Handle the different MC types */
   switch(p->dag->instance->mc.type) {
-  case RPL_DAG_MC_ETX:
-    base = p->mc.obj.etx;
-    break;
-  case RPL_DAG_MC_ENERGY:
-    base = p->mc.obj.energy.energy_est << 8;
-    break;
-  default:
-    base = p->rank;
-    break;
+    case RPL_DAG_MC_ETX:
+      base = p->mc.obj.etx;
+      break;
+    case RPL_DAG_MC_ENERGY:
+      base = p->mc.obj.energy.energy_est << 8;
+      break;
+    default:
+      base = p->rank;
+      break;
   }
 #else /* RPL_WITH_MC */
   base = p->rank;
 #endif /* RPL_WITH_MC */
 
+  /* pure network path cost (cumulative ETX), upper bound: 0xffff */
+  return MIN((uint32_t)base + parent_link_metric(p), 0xffff);
+}
+/*---------------------------------------------------------------------------*/
+static uint16_t
+parent_path_cost(rpl_parent_t *p)
+{
+  uint16_t net_cost;
+  uint16_t normalized_cpu_load;
+  uint16_t weighted_cpu_load;
+
+  net_cost = parent_network_cost(p);
+  if(net_cost == 0xffff) {
+    return 0xffff;
+  }
+
   normalized_cpu_load = (p->flags & RPL_PARENT_FLAG_CPU_LOAD_VALID) ?
     (uint32_t)p->cpu_load * 100 / 255 : 100;
-  /* Scale into ETX units (LINK_STATS_ETX_DIVISOR = 128; max penalty = 4 * ETX) */
+  /* Add Gateway CPU load penalty ONCE per path (max = 4 * ETX at weight 100) */
   weighted_cpu_load = ((uint32_t)normalized_cpu_load * RPL_MRHOF_CPU_LOAD_WEIGHT *
                        4 * LINK_STATS_ETX_DIVISOR) / 10000;
 
-  /* path cost upper bound: 0xffff */
-  return MIN((uint32_t)base + parent_link_metric(p) + weighted_cpu_load, 0xffff);
+  return MIN((uint32_t)net_cost + weighted_cpu_load, 0xffff);
 }
 /*---------------------------------------------------------------------------*/
 static rpl_rank_t
 rank_via_parent(rpl_parent_t *p)
 {
   uint16_t min_hoprankinc;
-  uint16_t path_cost;
+  uint16_t net_cost;
 
   if(p == NULL || p->dag == NULL || p->dag->instance == NULL) {
     return RPL_INFINITE_RANK;
   }
 
   min_hoprankinc = p->dag->instance->min_hoprankinc;
-  path_cost = parent_path_cost(p);
+  net_cost = parent_network_cost(p);
 
-  /* Rank lower-bound: parent rank + min_hoprankinc */
-  return MAX(MIN((uint32_t)p->rank + min_hoprankinc, 0xffff), path_cost);
+  /* Rank stays pure cumulative ETX so Gateway load is never double-counted */
+  return MAX(MIN((uint32_t)p->rank + min_hoprankinc, 0xffff), net_cost);
 }
 /*---------------------------------------------------------------------------*/
 static int

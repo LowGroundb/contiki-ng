@@ -9,7 +9,7 @@
 
 /* Set to 0 for Baseline MRHOF, or 50/75/100 for Edge-Aware RPL */
 #ifndef RPL_MRHOF_CONF_CPU_LOAD_WEIGHT
-#define RPL_MRHOF_CONF_CPU_LOAD_WEIGHT 50
+#define RPL_MRHOF_CONF_CPU_LOAD_WEIGHT 75
 #endif
 
 #endif /* PROJECT_CONF_H_ */
